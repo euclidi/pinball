@@ -67,7 +67,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 #editorClose { background: var(--surface-high); color: var(--text); }
 #editorContainer { flex: 1; min-height: 0; }
 #drop button { font: inherit; font-size: 15px; font-weight: 600; padding: 11px 20px; margin: 4px; border: 0; border-radius: 12px; cursor: pointer; }
-#pickFolder { background: var(--accent); color: var(--on-accent); }
+#pickFolder, #playExample { background: var(--accent); color: var(--on-accent); }
 #pickFiles, #openEditor, #tables button { background: var(--surface-high); color: var(--text); }
 #drop button:disabled { opacity: 0.4; cursor: default; }
 #tables { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; }
@@ -95,6 +95,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
       <img id="logo" src="vpinball-logo.png" alt="Visual Pinball">
       <div id="drop">
          <p>Open a table folder or a table file, or drop one here.</p>
+         <button id="playExample" disabled>Play example table</button>
          <button id="pickFolder" disabled>Open table folder</button>
          <button id="pickFiles" disabled>Open table file</button>
          <button id="openEditor" disabled>Open live editor</button>
@@ -201,6 +202,7 @@ var Module = {
          startPlayer(args);
          return;
       }
+      document.getElementById('playExample').disabled = false;
       document.getElementById('pickFolder').disabled = false;
       document.getElementById('pickFiles').disabled = false;
       document.getElementById('openEditor').disabled = false;
@@ -620,6 +622,21 @@ document.getElementById('pickFolder').onclick = async () => {
 document.getElementById('editSettings').onclick = () => openSettings();
 document.getElementById('editorSave').onclick = () => saveSettings();
 document.getElementById('editorClose').onclick = () => closeSettings();
+document.getElementById('playExample').onclick = async () => {
+   const button = document.getElementById('playExample');
+   button.disabled = true;
+   setStatus('Downloading example table…');
+   try {
+      const response = await fetch('exampleTable.zip');
+      if (!response.ok) throw new Error('Example table download failed: ' + response.status);
+      await importTableFiles([new File([await response.blob()], 'exampleTable.zip', { type: 'application/zip' })]);
+   } catch (e) {
+      setStatus(e.message || 'Unable to open example table.');
+      console.error(e);
+   } finally {
+      if (!started) button.disabled = false;
+   }
+};
 document.getElementById('pickFiles').onclick = () => document.getElementById('filesInput').click();
 document.getElementById('openEditor').onclick = () => launch(['-LiveEdit']);
 document.getElementById('folderInput').onchange = (e) => importFiles(Array.from(e.target.files).map(f => ({ path: f.webkitRelativePath, file: f })));
