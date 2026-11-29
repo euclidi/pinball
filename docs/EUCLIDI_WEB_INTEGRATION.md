@@ -1,0 +1,16 @@
+# Euclidi Games — VPX web integration
+
+## Scope
+Preserve Visual Pinball X's C++ physics, rendering, VBScript, upstream sample tables and history. Build the existing BGFX/wasm64 target with Emscripten 6.0.13 and WebGPU; do not substitute a JavaScript simulation. Native platforms remain unchanged. The browser launcher exposes the upstream example table as a one-click entry and retains file/folder import and the live editor.
+
+## Build and verification
+Use the upstream `build-wasm` job in `.github/workflows/vpinball.yml`. It compiles pinned external dependencies using `platforms/wasm-wasm64/external.sh`, packages the generated HTML/JS/WASM/data, service worker, Monaco and four table archives. Added checks verify nonempty files, WASM magic, ZIP CRCs and Monaco presence. Euclidi-specific browser smoke attempts cross-origin isolation, WebGPU adapter detection, runtime startup, native example launch, visible canvas variation and keyboard input; captures screenshots, trace and JSON. Input dispatch is not proof of score changes or physical accuracy. A runner without WebGPU may fail the smoke; do not misrepresent failure as a pass.
+
+## Distribution and licensing
+The repository LICENSE describes a transition to GPLv3+ with remaining legacy MAME-like noncommercial terms. Retain upstream copyright and per-file notices; this is intended as a noncommercial distribution. The staged package includes LICENSE, exact revision and pinned dependency configuration. These are provenance, not a verified complete corresponding-source bundle. Before public distribution, confirm the full source for all linked components and the sample-table/media redistribution terms, retain applicable third-party notices, and provide corresponding source as required. Do not distribute ROMs or third-party table packs without separate permission. No new external assets were added; Drive catalog and workflow documents were inspected, but no dedicated pinball assets were identified or acquired. Upstream assets are retained.
+
+## Hosting and catalog handoff
+Use the fork's existing GitHub Pages workflow with repository variable `DEPLOY_WASM_PAGES=true` and Pages source set to GitHub Actions, after distribution requirements are satisfied. Host separately from the Games catalog to scope the service worker and avoid affecting other projects. Expected route is `https://euclidi.github.io/pinball/`; this is not a verified live route. Verify actual deployment and runtime, capture a real gameplay cover, then register the direct route in the Games catalog with project documentation and cover provenance. Do not publish a placeholder or fabricate a screenshot.
+
+## Current evidence
+Baseline: 5a575fa8e33d72f9ff35beaa3b81ed0e1c25899d (VPX 10.9.0 development). Package checks commit 34b6329741b33ab07ec2846c81bb7d6963c8367e; example launcher c41b79b7c5e2bf1da551a663cd734b9af9b65d7d; browser CI f739ac7e33fb8ea4c95a8a3824193ef9409a2f71. Seven source readback assertions passed. No actual compiled build, browser gameplay result, cover capture or Pages deployment was verified in this session. Repository Actions/Pages settings and push-triggered CI status cannot be confirmed through the available connector. Catalog publication is pending.
