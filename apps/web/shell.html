@@ -605,7 +605,7 @@ async function importFolder(handle) {
       tableFolder = handle;
    const out = [];
    await readHandle(handle, '', out);
-   importFiles(out);
+   await importFiles(out);
 }
 
 async function readEntry(entry, prefix, out) {
@@ -622,16 +622,25 @@ async function readEntry(entry, prefix, out) {
    }
 }
 
+function reportImport(promise) {
+   return promise.catch(e => {
+      setStatus(e.message || 'Unable to import table.');
+      console.error(e);
+   });
+}
+
 document.getElementById('pickFolder').onclick = async () => {
    if (!window.showDirectoryPicker) {
       document.getElementById('folderInput').click();
       return;
    }
    try {
-      importFolder(await showDirectoryPicker({ id: 'tables', mode: 'readwrite' }));
+      await importFolder(await showDirectoryPicker({ id: 'tables', mode: 'readwrite' }));
    } catch (e) {
-      if (e.name !== 'AbortError')
+      if (e.name !== 'AbortError') {
+         setStatus(e.message || 'Unable to open table folder.');
          console.error(e);
+      }
    }
 };
 document.getElementById('editSettings').onclick = () => openSettings();
@@ -654,13 +663,14 @@ document.getElementById('playExample').onclick = async () => {
 };
 document.getElementById('pickFiles').onclick = () => document.getElementById('filesInput').click();
 document.getElementById('openEditor').onclick = () => launch(['-LiveEdit']);
-document.getElementById('folderInput').onchange = (e) => importFiles(Array.from(e.target.files).map(f => ({ path: f.webkitRelativePath, file: f })));
+document.getElementById('folderInput').onchange = (e) => reportImport(importFiles(Array.from(e.target.files).map(f => ({ path: f.webkitRelativePath, file: f }))));
 document.getElementById('filesInput').onchange = (e) => importTableFiles(Array.from(e.target.files));
 
 const drop = document.getElementById('drop');
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
-drop.ondrop = async (e) => {
+drop.ondrop = (e) => reportImport(handleTableDrop(e));
+async function handleTableDrop(e) {
    e.preventDefault();
    drop.classList.remove('over');
    if (document.getElementById('pickFolder').disabled)
@@ -670,18 +680,18 @@ drop.ondrop = async (e) => {
    const roots = items.map(i => i.webkitGetAsEntry()).filter(Boolean);
    const handle = handlePromise ? await handlePromise : null;
    if (handle && handle.kind === 'directory') {
-      importFolder(handle);
+      await importFolder(handle);
       return;
    }
    if (roots.length > 0 && roots.every(r => r.isFile)) {
-      importTableFiles(await Promise.all(roots.map(r => new Promise((res, rej) => r.file(res, rej)))));
+      await importTableFiles(await Promise.all(roots.map(r => new Promise((res, rej) => r.file(res, rej)))));
       return;
    }
    const out = [];
    for (const root of roots)
       await readEntry(root, root.isFile ? 'files/' : '', out);
-   importFiles(out);
-};
+   await importFiles(out);
+}
 </script>
 </body>
 </html>
