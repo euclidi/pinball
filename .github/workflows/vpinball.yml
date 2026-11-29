@@ -765,6 +765,15 @@ jobs:
           cp docs/license.txt source-review/THIRD-PARTY-LICENSES.txt
           cp src/assets/README.md source-review/ASSET-ATTRIBUTION.md
           cp platforms/config.sh source-review/dependency-versions.txt
+          source "${{ runner.temp }}/emsdk/emsdk_env.sh"
+          emcc --version > source-review/emscripten-version.txt
+          git rev-parse HEAD > source-review/checked-out-revision.txt
+          git diff -- src/core/git_version.h > source-review/generated-version.patch
+          # Record the compiler port cache; it may contain source absent from external/.
+          EM_CACHE_DIR="$(em-config CACHE)"
+          if [[ -d "$EM_CACHE_DIR/ports" ]]; then
+            tar --exclude-vcs -czf source-review/emscripten-port-cache-candidate.tar.gz -C "$EM_CACHE_DIR" ports
+          fi
           # Capture actual dependency source trees, including vendored sub-dependencies
           # and generated configuration files. Do not treat this as legal clearance.
           tar --exclude-vcs --exclude='*.o' --exclude='*.obj' --exclude='*.a' --exclude='*.so' --exclude='*.wasm' -czf source-review/external-source-candidate.tar.gz external/wasm-wasm64
@@ -890,22 +899,23 @@ jobs:
           name: Euclidi-VPX-browser-evidence
           path: browser-evidence/
           if-no-files-found: warn
-      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_URL != ''))
+      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_REVISION == github.sha && vars.EUCLIDI_SOURCE_URL != '' && github.event.inputs.pr_number == ''))
         env:
           SOURCE_URL: ${{ vars.EUCLIDI_SOURCE_URL }}
         run: |
           if [[ "$GITHUB_REPOSITORY" == euclidi/pinball ]]; then
+            [[ "$SOURCE_URL" == https://* ]] || { echo 'Reviewed source URL must use HTTPS'; exit 1; }
             printf '%s\n' "Reviewed corresponding-source distribution: $SOURCE_URL" >> stage/SOURCE.txt
           fi
           cp stage/vpinball.html stage/index.html
-      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_URL != ''))
+      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_REVISION == github.sha && vars.EUCLIDI_SOURCE_URL != '' && github.event.inputs.pr_number == ''))
         uses: actions/upload-pages-artifact@v4
         with:
           path: stage
 
   deploy-wasm:
     name: Deploy VPinballX_BGFX-wasm to GitHub Pages
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_URL != ''))
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_REVISION == github.sha && vars.EUCLIDI_SOURCE_URL != '' && github.event.inputs.pr_number == ''))
     runs-on: ubuntu-26.04
     needs: [ build-wasm ]
     permissions:
