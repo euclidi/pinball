@@ -752,6 +752,35 @@ jobs:
           mkdir stage
           cp build/wasm-wasm64/vpinball.{html,js,wasm,data} build/wasm-wasm64/{favicon,vpinball-logo}.png build/wasm-wasm64/{sw,monaco-editor}.js build/wasm-wasm64/{blankTable,strippedTable,exampleTable,lightSeqTable}.zip stage
           cp -r build/wasm-wasm64/monaco stage
+          # Preserve upstream runtime and tables; add only release metadata and navigation.
+          cp LICENSE stage/LICENSE.txt
+          cp platforms/config.sh stage/dependency-versions.txt
+          printf '%s\n' "${GITHUB_SHA}" > stage/source-revision.txt
+          printf '%s\n' 'Visual Pinball X — noncommercial development distribution.' "Source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}" 'See LICENSE.txt and dependency-versions.txt. Tables and third-party components retain their own terms.' > stage/SOURCE.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, zipfile
+          p = Path("stage")
+          required = ["vpinball.html", "vpinball.js", "vpinball.wasm", "vpinball.data", "sw.js", "monaco-editor.js", "blankTable.zip", "strippedTable.zip", "exampleTable.zip", "lightSeqTable.zip", "LICENSE.txt", "SOURCE.txt"]
+          for name in required:
+              f = p / name
+              assert f.is_file() and f.stat().st_size > 0, f"Missing/empty: {name}"
+          with (p / "vpinball.wasm").open("rb") as f:
+              assert f.read(8) == b"\x00asm\x01\x00\x00\x00", "Invalid WASM header"
+          for name in required:
+              if name.endswith(".zip"):
+                  with zipfile.ZipFile(p / name) as z:
+                      assert z.namelist() and z.testzip() is None, f"Invalid table archive: {name}"
+          assert any((p / "monaco").rglob("*.js")), "Monaco files missing"
+          if __import__("os").environ["GITHUB_REPOSITORY"] == "euclidi/pinball":
+              page = p / "vpinball.html"
+              html = page.read_text(encoding="utf-8")
+              nav = '<a data-catalog-return aria-label="Back to game catalog" href="https://euclidi.github.io/euclidi-games/" style="position:fixed;bottom:8px;left:8px;z-index:10000;background:#111;color:#fff;padding:6px;font:12px system-ui">Euclidi Games</a>'
+              assert re.search(r"</body\s*>", html, re.I), "HTML body end missing"
+              html = re.sub(r"</body\s*>", lambda m: nav + m.group(0), html, count=1, flags=re.I)
+              page.write_text(html, encoding="utf-8")
+          print("WASM package checks passed; browser gameplay still requires real runtime testing.")
+          PY
           cd stage
           zip -r ../tmp/VPinballX_BGFX-${{ needs.version.outputs.tag }}-wasm-${{ matrix.config }}.zip .
       - name: Upload artifacts
