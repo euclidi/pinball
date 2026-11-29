@@ -716,6 +716,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.context.outputs.checkout_ref }}
+      - name: Test web startup before compiling
+        if: github.repository == 'euclidi/pinball'
+        run: node tests/web/startup.mjs
       - name: Calculate external cache hash
         run: |
           echo "EXT_HASH=$(cat platforms/config.sh platforms/wasm-wasm64/external.sh | sha256sum | cut -c1-12)" >> $GITHUB_ENV
@@ -770,8 +773,8 @@ jobs:
           git rev-parse HEAD > source-review/checked-out-revision.txt
           git diff -- src/core/git_version.h > source-review/generated-version.patch
           # Record the compiler port cache; it may contain source absent from external/.
-          EM_CACHE_DIR="$(em-config CACHE)"
-          if [[ -d "$EM_CACHE_DIR/ports" ]]; then
+          EM_CACHE_DIR="$(em-config CACHE 2>/dev/null || true)"
+          if [[ -n "$EM_CACHE_DIR" && -d "$EM_CACHE_DIR/ports" ]]; then
             tar --exclude-vcs -czf source-review/emscripten-port-cache-candidate.tar.gz -C "$EM_CACHE_DIR" ports
           fi
           # Capture actual dependency source trees, including vendored sub-dependencies
