@@ -448,6 +448,13 @@ function findTables(paths) {
    return [...packs].filter(d => !inPack(d)).concat(files).map(p => '/tables/' + p);
 }
 
+function validateTablePath(path) {
+   if (typeof path !== 'string' || !path || /[\\:\x00-\x1f\x7f]/.test(path) ||
+       path.split('/').some(part => !part || part === '.' || part === '..'))
+      throw new Error('Unsafe table path: ' + String(path));
+   return path;
+}
+
 async function readZip(file) {
    const tailSize = Math.min(file.size, 65557);
    const tailStart = file.size - tailSize;
@@ -495,6 +502,7 @@ async function readZip(file) {
       p += 46 + nameLength + extraLength + commentLength;
       if (name.endsWith('/') || name.startsWith('__MACOSX/'))
          continue;
+      validateTablePath(name);
       entries.push({ name, method, offset, compressedSize });
    }
    return entries.map(({ name, method, offset, compressedSize }) => ({
@@ -515,6 +523,8 @@ async function readZip(file) {
 }
 
 async function importFiles(entries) {
+   // Validate all paths before writing any files into the virtual filesystem.
+   for (const { path } of entries) validateTablePath(path);
    let done = 0;
    const total = entries.length;
    for (const { path, file } of entries) {
@@ -573,7 +583,12 @@ async function importTableFiles(files) {
       setStatus(e.message);
       return;
    }
-   importFiles(out);
+   try {
+      await importFiles(out);
+   } catch (e) {
+      setStatus(e.message || 'Unable to import table.');
+      console.error(e);
+   }
 }
 
 async function readHandle(handle, prefix, out) {
