@@ -789,6 +789,73 @@ jobs:
           name: VPinballX_BGFX-${{ needs.version.outputs.tag }}-wasm-${{ matrix.config }}
           path: tmp/*
           archive: false
+      - name: Euclidi browser smoke and evidence
+        if: github.repository == 'euclidi/pinball'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          mkdir -p browser-evidence
+          python3 -m venv "$RUNNER_TEMP/vpx-smoke"
+          source "$RUNNER_TEMP/vpx-smoke/bin/activate"
+          pip install playwright==1.56.0 pillow
+          python -m playwright install --with-deps chromium
+          python -m http.server 8765 --bind 127.0.0.1 -d stage > browser-evidence/http.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          from PIL import Image, ImageStat
+          import json, os, time
+          out = Path("browser-evidence")
+          report = {"revision": os.environ["GITHUB_SHA"], "runtime_initialized": False, "table_launch": False, "input_dispatched": False, "render_detected": False}
+          errors = []
+          try:
+              with sync_playwright() as p:
+                  browser = p.chromium.launch(args=["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+                  context = browser.new_context(viewport={"width": 1280, "height": 900})
+                  context.tracing.start(screenshots=True, snapshots=True, sources=True)
+                  page = context.new_page()
+                  page.on("pageerror", lambda e: errors.append(str(e)))
+                  try:
+                      page.goto("http://127.0.0.1:8765/vpinball.html", wait_until="domcontentloaded", timeout=60000)
+                      page.wait_for_function("crossOriginIsolated", timeout=60000)
+                      assert page.evaluate("async () => !!navigator.gpu && !!(await navigator.gpu.requestAdapter())"), "No WebGPU adapter"
+                      page.wait_for_function("!document.getElementById('playExample').disabled", timeout=240000)
+                      report["runtime_initialized"] = True
+                      page.screenshot(path=str(out / "launcher.png"))
+                      page.get_by_role("button", name="Play example table").click()
+                      page.wait_for_function("!document.getElementById('picker').classList.contains('shown')", timeout=180000)
+                      report["table_launch"] = True
+                      page.wait_for_timeout(12000)
+                      page.locator("#canvas").screenshot(path=str(out / "table.png"), timeout=60000)
+                      image = Image.open(out / "table.png").convert("RGB")
+                      assert max(ImageStat.Stat(image).stddev) > 3, "Canvas has no visible variation"
+                      report["render_detected"] = True
+                      page.keyboard.press("5")
+                      page.keyboard.press("1")
+                      page.keyboard.down("Enter")
+                      page.wait_for_timeout(700)
+                      page.keyboard.up("Enter")
+                      page.keyboard.press("ShiftLeft")
+                      page.keyboard.press("ShiftRight")
+                      report["input_dispatched"] = True
+                      page.wait_for_timeout(2000)
+                      page.locator("#canvas").screenshot(path=str(out / "after-input.png"))
+                      assert not errors, errors
+                  finally:
+                      context.tracing.stop(path=str(out / "trace.zip"))
+                      browser.close()
+          finally:
+              report["page_errors"] = errors
+              (out / "report.json").write_text(json.dumps(report, indent=2))
+          PY
+      - name: Upload Euclidi browser evidence
+        if: always() && github.repository == 'euclidi/pinball'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Euclidi-VPX-browser-evidence
+          path: browser-evidence/
+          if-no-files-found: warn
       - if: github.event_name == 'push' && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch
         run: cp stage/vpinball.html stage/index.html
       - if: github.event_name == 'push' && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch
