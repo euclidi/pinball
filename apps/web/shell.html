@@ -268,23 +268,44 @@ async function loadWasm(imports) {
    return WebAssembly.instantiateStreaming(new Response(counted, { headers: { 'Content-Type': 'application/wasm' } }), imports);
 }
 
+async function withDeadline(promise, milliseconds, message) {
+   let timer;
+   try {
+      return await Promise.race([promise, new Promise((_, reject) => {
+         timer = setTimeout(() => reject(new Error(message)), milliseconds);
+      })]);
+   } finally {
+      clearTimeout(timer);
+   }
+}
+
 async function crossOriginIsolate() {
    if (crossOriginIsolated) {
       sessionStorage.removeItem('isolating');
       return 'isolated';
    }
-   if (navigator.serviceWorker && !sessionStorage.getItem('isolating')) {
-      sessionStorage.setItem('isolating', '1');
-      await navigator.serviceWorker.ready;
-      location.reload();
-      return 'reloading';
+   if (!navigator.serviceWorker || sessionStorage.getItem('isolating')) {
+      sessionStorage.removeItem('isolating');
+      return 'unsupported';
    }
-   sessionStorage.removeItem('isolating');
-   return 'unsupported';
+   await withDeadline(navigator.serviceWorker.register('sw.js'), 15000, 'Service worker registration timed out.');
+   await withDeadline(navigator.serviceWorker.ready, 15000, 'Service worker activation timed out.');
+   if (!navigator.serviceWorker.controller) {
+      let listener;
+      try {
+         await withDeadline(new Promise(resolve => {
+            listener = () => { if (navigator.serviceWorker.controller) resolve(); };
+            navigator.serviceWorker.addEventListener('controllerchange', listener);
+            listener();
+         }), 15000, 'Service worker did not take control.');
+      } finally {
+         if (listener) navigator.serviceWorker.removeEventListener('controllerchange', listener);
+      }
+   }
+   sessionStorage.setItem('isolating', '1');
+   location.reload();
+   return 'reloading';
 }
-
-if (navigator.serviceWorker)
-   navigator.serviceWorker.register('sw.js');
 
 crossOriginIsolate().then(async (state) => {
    if (state === 'reloading')
@@ -299,9 +320,21 @@ crossOriginIsolate().then(async (state) => {
    }
    const src = document.getElementById('vpinballScript').content.querySelector('script').getAttribute('src');
    const response = await fetch(src);
+   if (!response.ok) throw new Error('Engine download failed: HTTP ' + response.status);
    const script = document.createElement('script');
    script.src = URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: 'text/javascript' }));
+   script.onload = () => URL.revokeObjectURL(script.src);
+   script.onerror = () => {
+      URL.revokeObjectURL(script.src);
+      setStatus('The Visual Pinball engine failed to load. Reload to retry.');
+   };
    document.body.appendChild(script);
+}).catch(error => {
+   console.error(error);
+   sessionStorage.removeItem('isolating');
+   picker.classList.add('shown');
+   document.getElementById('progress').hidden = true;
+   setStatus(error.message || 'Visual Pinball startup failed. Reload to retry.');
 });
 
 const PREFS_DIR = '/libsdl';
@@ -421,11 +454,20 @@ function download(path) {
 
 async function startPlayer(mainArgs) {
    const timer = setInterval(() => syncPrefs(false), 10000);
-   await Module.callMain(mainArgs);
-   clearInterval(timer);
-   await syncPrefs(false);
-   await saveTableFolder();
-   location.href = location.pathname;
+   try {
+      await Module.callMain(mainArgs);
+      await syncPrefs(false);
+      await saveTableFolder();
+      location.href = location.pathname;
+   } catch (error) {
+      console.error(error);
+      picker.classList.add('shown');
+      for (const id of ['playExample', 'pickFolder', 'pickFiles', 'openEditor', 'editSettings'])
+         document.getElementById(id).disabled = true;
+      setStatus('Table execution failed. Reload to restart the engine. ' + (error.message || String(error)));
+   } finally {
+      clearInterval(timer);
+   }
 }
 
 function setStatus(text) {
