@@ -9,6 +9,11 @@ on:
         required: false
         type: string
 
+      web_only:
+        description: 'Build only the web target (skip native packaging jobs)'
+        type: boolean
+        default: true
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.pr_number }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event.inputs.pr_number != '' }}
@@ -129,6 +134,7 @@ jobs:
           echo "android_flavors=${ANDROID_FLAVORS}" >> $GITHUB_OUTPUT
 
   build-desktop:
+    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
     name: Build VPinballX_${{ matrix.type }}-${{ matrix.platform }}${{ matrix.standalone && '-standalone' || '' }}-${{ matrix.arch }}-${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     needs: [ context, version, matrix ]
@@ -325,6 +331,7 @@ jobs:
           archive: false
 
   build-dx:
+    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
     name: Build VPinballX-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.config }}
     runs-on: windows-2025-vs2026
     needs: [ context, version, matrix ]
@@ -413,6 +420,7 @@ jobs:
           archive: false
 
   build-sbc:
+    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
     name: Build VPinballX_${{ matrix.type }}-${{ matrix.board }}-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     needs: [ context, version, matrix ]
@@ -485,6 +493,7 @@ jobs:
           archive: false
 
   build-ios:
+    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
     name: Build VPinballX_BGFX-ios-${{ matrix.config }}
     runs-on: macos-26
     needs: [ context, version ]
@@ -558,6 +567,7 @@ jobs:
           archive: false
 
   build-android:
+    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
     name: Build VPinballX_BGFX-android-${{ matrix.flavor }}-${{ matrix.config }}
     runs-on: ubuntu-26.04
     needs: [ context, version, matrix ]
@@ -746,6 +756,27 @@ jobs:
                 -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
                 -B build/wasm-wasm64
           cmake --build build/wasm-wasm64 -- -j$(nproc)
+      - name: Capture corresponding-source review bundle
+        if: github.repository == 'euclidi/pinball'
+        run: |
+          mkdir -p source-review
+          git archive --format=tar.gz --prefix=vpx/ HEAD > source-review/vpx-source.tar.gz
+          cp src/core/git_version.h source-review/generated-git_version.h
+          cp docs/license.txt source-review/THIRD-PARTY-LICENSES.txt
+          cp src/assets/README.md source-review/ASSET-ATTRIBUTION.md
+          cp platforms/config.sh source-review/dependency-versions.txt
+          # Capture actual dependency source trees, including vendored sub-dependencies
+          # and generated configuration files. Do not treat this as legal clearance.
+          tar --exclude-vcs --exclude='*.o' --exclude='*.obj' --exclude='*.a' --exclude='*.so' --exclude='*.wasm' -czf source-review/external-source-candidate.tar.gz external/wasm-wasm64
+          printf '%s\n' "$GITHUB_SHA" > source-review/source-revision.txt
+          (cd source-review && sha256sum *.tar.gz > SHA256SUMS)
+      - name: Upload corresponding-source review bundle
+        if: github.repository == 'euclidi/pinball'
+        uses: actions/upload-artifact@v7
+        with:
+          name: VPX-source-review-${{ github.sha }}
+          path: source-review/
+          if-no-files-found: error
       - name: Stage artifacts
         run: |
           mkdir tmp
@@ -754,6 +785,8 @@ jobs:
           cp -r build/wasm-wasm64/monaco stage
           # Preserve upstream runtime and tables; add only release metadata and navigation.
           cp LICENSE stage/LICENSE.txt
+          cp docs/license.txt stage/THIRD-PARTY-LICENSES.txt
+          cp src/assets/README.md stage/ASSET-ATTRIBUTION.md
           cp platforms/config.sh stage/dependency-versions.txt
           printf '%s\n' "${GITHUB_SHA}" > stage/source-revision.txt
           printf '%s\n' 'Visual Pinball X — noncommercial development distribution.' "Source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}" 'See LICENSE.txt and dependency-versions.txt. Tables and third-party components retain their own terms.' > stage/SOURCE.txt
@@ -775,9 +808,10 @@ jobs:
           if __import__("os").environ["GITHUB_REPOSITORY"] == "euclidi/pinball":
               page = p / "vpinball.html"
               html = page.read_text(encoding="utf-8")
-              nav = '<a data-catalog-return aria-label="Back to game catalog" href="https://euclidi.github.io/euclidi-games/" style="position:fixed;bottom:8px;left:8px;z-index:10000;background:#111;color:#fff;padding:6px;font:12px system-ui">Euclidi Games</a>'
-              assert re.search(r"</body\s*>", html, re.I), "HTML body end missing"
-              html = re.sub(r"</body\s*>", lambda m: nav + m.group(0), html, count=1, flags=re.I)
+              nav = '<p><a data-catalog-return aria-label="Back to game catalog" href="https://euclidi.github.io/euclidi-games/" style="color:inherit">Euclidi Games</a> · <a href="SOURCE.txt" style="color:inherit">Source and licensing</a></p>'
+              marker = '<div id="panel">'
+              assert html.count(marker) == 1, "Launcher panel missing or ambiguous"
+              html = html.replace(marker, marker + nav, 1)
               page.write_text(html, encoding="utf-8")
           print("WASM package checks passed; browser gameplay still requires real runtime testing.")
           PY
@@ -856,16 +890,22 @@ jobs:
           name: Euclidi-VPX-browser-evidence
           path: browser-evidence/
           if-no-files-found: warn
-      - if: github.event_name == 'push' && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch
-        run: cp stage/vpinball.html stage/index.html
-      - if: github.event_name == 'push' && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch
+      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_URL != ''))
+        env:
+          SOURCE_URL: ${{ vars.EUCLIDI_SOURCE_URL }}
+        run: |
+          if [[ "$GITHUB_REPOSITORY" == euclidi/pinball ]]; then
+            printf '%s\n' "Reviewed corresponding-source distribution: $SOURCE_URL" >> stage/SOURCE.txt
+          fi
+          cp stage/vpinball.html stage/index.html
+      - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_URL != ''))
         uses: actions/upload-pages-artifact@v4
         with:
           path: stage
 
   deploy-wasm:
     name: Deploy VPinballX_BGFX-wasm to GitHub Pages
-    if: github.event_name == 'push' && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_URL != ''))
     runs-on: ubuntu-26.04
     needs: [ build-wasm ]
     permissions:
