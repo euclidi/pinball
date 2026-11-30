@@ -789,6 +789,7 @@ jobs:
           name: VPX-source-review-${{ github.sha }}
           path: source-review/
           if-no-files-found: error
+          retention-days: 7
       - name: Stage artifacts
         run: |
           mkdir tmp
@@ -818,13 +819,26 @@ jobs:
                       assert z.namelist() and z.testzip() is None, f"Invalid table archive: {name}"
           assert any((p / "monaco").rglob("*.js")), "Monaco files missing"
           if __import__("os").environ["GITHUB_REPOSITORY"] == "euclidi/pinball":
-              page = p / "vpinball.html"
-              html = page.read_text(encoding="utf-8")
-              nav = '<p><a data-catalog-return aria-label="Back to game catalog" href="https://euclidi.github.io/euclidi-games/" style="color:inherit">Euclidi Games</a> · <a href="SOURCE.txt" style="color:inherit">Source and licensing</a></p>'
-              marker = '<div id="panel">'
-              assert html.count(marker) == 1, "Launcher panel missing or ambiguous"
-              html = html.replace(marker, marker + nav, 1)
-              page.write_text(html, encoding="utf-8")
+              from html.parser import HTMLParser
+              class Launcher(HTMLParser):
+                  def __init__(self):
+                      super().__init__()
+                      self.ids = []
+                      self.links = []
+                  def handle_starttag(self, tag, attrs):
+                      attrs = dict(attrs)
+                      if "id" in attrs:
+                          self.ids.append(attrs["id"])
+                      if tag == "a":
+                          self.links.append(attrs)
+              def verify_launcher(html):
+                  parser = Launcher()
+                  parser.feed(html)
+                  for id_ in ("panel", "picker", "playExample", "canvas"):
+                      assert parser.ids.count(id_) == 1, f"Missing/duplicate launcher element: {id_}"
+                  assert any(a.get("href") == "https://euclidi.github.io/euclidi-games/" and "data-catalog-return" in a for a in parser.links), "Catalog link missing"
+                  assert any(a.get("href") == "SOURCE.txt" for a in parser.links), "Source link missing"
+              verify_launcher((p / "vpinball.html").read_text(encoding="utf-8"))
           print("WASM package checks passed; browser gameplay still requires real runtime testing.")
           PY
           cd stage
@@ -902,6 +916,7 @@ jobs:
           name: Euclidi-VPX-browser-evidence
           path: browser-evidence/
           if-no-files-found: warn
+          retention-days: 7
       - if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_REVISION == github.sha && vars.EUCLIDI_SOURCE_URL != '' && github.event.inputs.pr_number == ''))
         env:
           SOURCE_URL: ${{ vars.EUCLIDI_SOURCE_URL }}
