@@ -988,9 +988,9 @@ jobs:
 
   deploy-wasm:
     name: Deploy VPinballX_BGFX-wasm to GitHub Pages
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_REVISION == github.sha && vars.EUCLIDI_SOURCE_URL != '' && github.event.inputs.pr_number == ''))
+    if: always() && needs.build-wasm.result == 'success' && (github.repository != 'euclidi/pinball' || needs.browser-wasm.result == 'success') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_WASM_PAGES == 'true' && github.ref_name == github.event.repository.default_branch && (github.repository != 'euclidi/pinball' || (vars.EUCLIDI_SOURCE_APPROVED == 'true' && vars.EUCLIDI_SOURCE_REVISION == github.sha && vars.EUCLIDI_SOURCE_URL != '' && github.event.inputs.pr_number == ''))
     runs-on: ubuntu-26.04
-    needs: [ build-wasm ]
+    needs: [ build-wasm, browser-wasm ]
     permissions:
       pages: write
       id-token: write
