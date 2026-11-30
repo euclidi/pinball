@@ -877,8 +877,17 @@ jobs:
       - name: Extract canonical package
         run: |
           mkdir stage
-          unzip -q package/*.zip -d stage
-          test -s stage/vpinball.wasm
+          # download-artifact extracts the raw ZIP by default; its table ZIPs are not outer packages.
+          if [[ -s package/vpinball.wasm ]]; then
+            cp -a package/. stage/
+          else
+            archive="package/VPinballX_BGFX-${{ needs.version.outputs.tag }}-wasm-Release.zip"
+            test -f "$archive"
+            unzip -q "$archive" -d stage
+          fi
+          for file in vpinball.wasm vpinball.html vpinball.js vpinball.data exampleTable.zip sw.js; do
+            test -s "stage/$file"
+          done
       - name: Euclidi browser smoke and evidence
         if: github.repository == 'euclidi/pinball'
         timeout-minutes: 15
