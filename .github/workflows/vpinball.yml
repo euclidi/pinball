@@ -909,14 +909,29 @@ jobs:
           errors = []
           try:
               with sync_playwright() as p:
-                  browser = p.chromium.launch(args=["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+                  browser = p.chromium.launch(channel="chromium", args=["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
                   context = browser.new_context(viewport={"width": 1280, "height": 900})
                   context.tracing.start(screenshots=True, snapshots=True, sources=True)
                   page = context.new_page()
                   page.on("pageerror", lambda e: errors.append(str(e)))
+                  page.on("console", lambda m: print(f"Browser {m.type}: {m.text}", flush=True))
+                  page.on("requestfailed", lambda r: print(f"Request failed: {r.url} {r.failure}", flush=True))
                   try:
                       page.goto("http://127.0.0.1:8765/vpinball.html", wait_until="domcontentloaded", timeout=60000)
-                      page.wait_for_function("crossOriginIsolated", timeout=60000)
+                      # Poll across the service worker's intentional navigation instead of
+                      # binding a wait to the original document execution context.
+                      deadline = time.monotonic() + 90
+                      while time.monotonic() < deadline:
+                          try:
+                              state = page.evaluate("""() => ({isolated: crossOriginIsolated, secure: isSecureContext, controlled: !!navigator.serviceWorker?.controller, status: document.getElementById('status')?.textContent, url: location.href})""")
+                              report["isolation_state"] = state
+                              if state["isolated"]:
+                                  break
+                          except Exception as e:
+                              print(f"Navigation during isolation: {e}", flush=True)
+                          page.wait_for_timeout(500)
+                      assert report.get("isolation_state", {}).get("isolated"), report.get("isolation_state")
+                      print("Isolation state:", report["isolation_state"], flush=True)
                       assert page.evaluate("async () => !!navigator.gpu && !!(await navigator.gpu.requestAdapter())"), "No WebGPU adapter"
                       page.wait_for_function("!document.getElementById('playExample').disabled", timeout=240000)
                       report["runtime_initialized"] = True
@@ -941,6 +956,10 @@ jobs:
                       page.locator("#canvas").screenshot(path=str(out / "after-input.png"))
                       assert not errors, errors
                   finally:
+                      try:
+                          page.screenshot(path=str(out / "last-page.png"), timeout=10000)
+                      except Exception as e:
+                          print(f"Final screenshot unavailable: {e}", flush=True)
                       context.tracing.stop(path=str(out / "trace.zip"))
                       browser.close()
           finally:
