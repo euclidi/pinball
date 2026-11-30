@@ -838,7 +838,18 @@ jobs:
                       assert parser.ids.count(id_) == 1, f"Missing/duplicate launcher element: {id_}"
                   assert any(a.get("href") == "https://euclidi.github.io/euclidi-games/" and "data-catalog-return" in a for a in parser.links), "Catalog link missing"
                   assert any(a.get("href") == "SOURCE.txt" for a in parser.links), "Source link missing"
-              verify_launcher((p / "vpinball.html").read_text(encoding="utf-8"))
+              generated = (p / "vpinball.html").read_text(encoding="utf-8")
+              verify_launcher(generated)
+              # Preserve authored launcher JS instead of optimizer rewrites.
+              shell = Path("apps/web/shell.html").read_text(encoding="utf-8")
+              assert shell.count("{{{ SCRIPT }}}") == 1
+              shell = shell.replace("{{{ SCRIPT }}}", '<script src="vpinball.js"></script>')
+              verify_launcher(shell)
+              (p / "vpinball.html").write_text(shell, encoding="utf-8")
+              scripts = re.findall(r"<script>(.*?)</script>", shell, re.S)
+              assert len(scripts) == 1, "Expected one authored launcher script"
+              import subprocess
+              subprocess.run(["node", "--check", "-"], input=scripts[0], text=True, check=True)
           print("WASM package checks passed; browser gameplay still requires real runtime testing.")
           PY
           cd stage
@@ -913,7 +924,7 @@ jobs:
                   context = browser.new_context(viewport={"width": 1280, "height": 900})
                   context.tracing.start(screenshots=True, snapshots=True, sources=True)
                   page = context.new_page()
-                  page.on("pageerror", lambda e: errors.append(str(e)))
+                  page.on("pageerror", lambda e: (errors.append(str(e)), print(f"Page error: {e}", flush=True)))
                   page.on("console", lambda m: print(f"Browser {m.type}: {m.text}", flush=True))
                   page.on("requestfailed", lambda r: print(f"Request failed: {r.url} {r.failure}", flush=True))
                   try:
