@@ -10,13 +10,13 @@ on:
         type: string
 
       web_only:
-        description: 'Build only the web target (skip native packaging jobs)'
+        description: 'Build only the web target (native builds in Euclidi fork are manual opt-in)'
         type: boolean
         default: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.pr_number }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event.inputs.pr_number != '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.pr_number }}${{ github.repository == 'euclidi/pinball' && github.event_name == 'workflow_dispatch' && '-manual' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event.inputs.pr_number != '' || (github.repository == 'euclidi/pinball' && github.event_name == 'push') }}
 
 env:
   VERSION_START_SHA: ea558e7417f6f06fe567d34f0e33792a141b8e64
@@ -134,7 +134,7 @@ jobs:
           echo "android_flavors=${ANDROID_FLAVORS}" >> $GITHUB_OUTPUT
 
   build-desktop:
-    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
+    if: (github.repository != 'euclidi/pinball' && github.event_name != 'workflow_dispatch') || (github.event_name == 'workflow_dispatch' && !inputs.web_only)
     name: Build VPinballX_${{ matrix.type }}-${{ matrix.platform }}${{ matrix.standalone && '-standalone' || '' }}-${{ matrix.arch }}-${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     needs: [ context, version, matrix ]
@@ -331,7 +331,7 @@ jobs:
           archive: false
 
   build-dx:
-    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
+    if: (github.repository != 'euclidi/pinball' && github.event_name != 'workflow_dispatch') || (github.event_name == 'workflow_dispatch' && !inputs.web_only)
     name: Build VPinballX-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.config }}
     runs-on: windows-2025-vs2026
     needs: [ context, version, matrix ]
@@ -420,7 +420,7 @@ jobs:
           archive: false
 
   build-sbc:
-    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
+    if: (github.repository != 'euclidi/pinball' && github.event_name != 'workflow_dispatch') || (github.event_name == 'workflow_dispatch' && !inputs.web_only)
     name: Build VPinballX_${{ matrix.type }}-${{ matrix.board }}-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     needs: [ context, version, matrix ]
@@ -493,7 +493,7 @@ jobs:
           archive: false
 
   build-ios:
-    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
+    if: (github.repository != 'euclidi/pinball' && github.event_name != 'workflow_dispatch') || (github.event_name == 'workflow_dispatch' && !inputs.web_only)
     name: Build VPinballX_BGFX-ios-${{ matrix.config }}
     runs-on: macos-26
     needs: [ context, version ]
@@ -567,7 +567,7 @@ jobs:
           archive: false
 
   build-android:
-    if: github.event_name != 'workflow_dispatch' || !inputs.web_only
+    if: (github.repository != 'euclidi/pinball' && github.event_name != 'workflow_dispatch') || (github.event_name == 'workflow_dispatch' && !inputs.web_only)
     name: Build VPinballX_BGFX-android-${{ matrix.flavor }}-${{ matrix.config }}
     runs-on: ubuntu-26.04
     needs: [ context, version, matrix ]
